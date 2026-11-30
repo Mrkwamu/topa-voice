@@ -2,7 +2,7 @@ from topa_voice.audio_processing.model import AudioFormat
 
 
 class AudioChunker:
-    CHUNK_MS = 20
+    CHUNK_MS = 32
 
     def __init__(self, audio_format: AudioFormat):
         self.audio_format = audio_format
@@ -43,21 +43,22 @@ class AudioChunker:
         return complete_chunks
 
     def flush(self) -> list[bytes]:
+        if not self.buffer:
+            return []
 
         buffered_bytes = len(self.buffer)
 
         incomplete_bytes = buffered_bytes % self.bytes_per_frame
 
         if incomplete_bytes:
-            raise ValueError(
-        f"Cannot flush audio: {incomplete_bytes} trailing byte(s) "
-        "do not form a complete PCM frame."
-    )
-
-        chunks = self._extract_chunks()
-
-        if self.buffer:
-            chunks.append(bytes(self.buffer))
             self.buffer.clear()
+            raise ValueError(
+                f"Cannot flush audio: {incomplete_bytes} trailing byte(s) "
+                "do not form a complete PCM frame."
+            )
 
-        return chunks
+        padding = self.bytes_per_chunk - len(self.buffer)
+        chunk = bytes(self.buffer) + b"\x00" * padding
+        self.buffer.clear()
+
+        return [chunk]
