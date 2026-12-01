@@ -22,6 +22,14 @@ class SpeechDetector:
     def is_speaking(self) -> bool:
         return self._is_speaking
 
+    @property
+    def start_chunks(self) -> int:
+        return self._start_chunks
+
+    @property
+    def end_chunks(self) -> int:
+        return self._end_chunks
+
     def process(self, speech_prob: float) -> SpeechEvent | None:
         if not 0.0 <= speech_prob <= 1.0:
             raise ValueError(f"speech_prob must be between 0 and 1, got {speech_prob}")
