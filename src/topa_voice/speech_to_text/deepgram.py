@@ -12,9 +12,9 @@ from websockets import (
 
 from topa_voice.audio_processing.model import AudioFormat
 from topa_voice.config import (
-    DEEPGRAM_BASE_URL,
     DEEPGRAM_CONNECTION_TIMEOUT,
-    DEEPGRAM_MODEL,
+    DEEPGRAM_STT_BASE_URL,
+    DEEPGRAM_STT_MODEL,
 )
 from topa_voice.speech_to_text.errors import (
     STTAuthenticationError,
@@ -81,7 +81,7 @@ class DeepgramSTT:
 
     def __repr__(self) -> str:
         return (
-            f"DeepgramSTT(model={DEEPGRAM_MODEL!r}, "
+            f"DeepgramSTT(model={DEEPGRAM_STT_MODEL!r}, "
             f"audio_format={self.audio_format!r}, "
             f"request_id={self.request_id!r})"
         )
@@ -169,12 +169,12 @@ class DeepgramSTT:
     def _build_uri(self) -> str:
         query_params = {
             "encoding": "linear16",
-            "model": DEEPGRAM_MODEL,
+            "model": DEEPGRAM_STT_MODEL,
             "sample_rate": self.audio_format.sample_rate,
             "channels": self.audio_format.channels,
             "interim_results": "false",
         }
 
-        uri = f"{DEEPGRAM_BASE_URL}?{urlencode(query_params)}"
+        uri = f"{DEEPGRAM_STT_BASE_URL}?{urlencode(query_params)}"
 
         return uri

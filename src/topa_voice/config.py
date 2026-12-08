@@ -2,10 +2,19 @@ import os
 
 from dotenv import load_dotenv
 
-DEEPGRAM_MODEL = "nova-33"
-DEEPGRAM_BASE_URL = "wss://api.deepgram.com/v1/listen"
+DEEPGRAM_STT_MODEL = "nova-3"
+DEEPGRAM_STT_BASE_URL = "wss://api.deepgram.com/v1/listen"
+
+
+DEEPGRAM_TTS_MODEL = "flux-jordan-en"
+DEEPGRAM_TTS_BASE_URL = "wss://api.deepgram.com/v2/speak"
+
 
 DEEPGRAM_CONNECTION_TIMEOUT = 10
+
+AUDIO_SAMPLE_RATE = 16000
+AUDIO_CHANNELS = 1
+AUDIO_SAMPLE_WIDTH = 2
 
 
 def get_deepgram_api_key() -> str:
