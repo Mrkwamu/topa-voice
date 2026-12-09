@@ -28,4 +28,16 @@ class SpeechFinishedEvent:
     audio_duration_ms: int
 
 
-TTSEvent = SpeechStartedEvent | AudioChunkEvent | SpeechFinishedEvent
+@dataclass(frozen=True, slots=True)
+class TTSWarningEvent:
+    code: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class SessionFinishedEvent:
+    total_audio_duration_ms: int
+    total_billable_character_count: int
+
+
+TTSEvent = SpeechStartedEvent | AudioChunkEvent | SpeechFinishedEvent | TTSWarningEvent
