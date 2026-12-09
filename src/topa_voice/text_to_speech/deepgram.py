@@ -1,8 +1,16 @@
 import asyncio
 import json
+from collections.abc import AsyncIterator
+from enum import Enum
 from urllib.parse import urlencode
 
-from websockets import ClientConnection, ConnectionClosed, InvalidStatus, connect
+from websockets import (
+    ClientConnection,
+    ConnectionClosed,
+    InvalidHandshake,
+    InvalidStatus,
+    connect,
+)
 
 from topa_voice.config import (
     AUDIO_SAMPLE_RATE,
@@ -18,7 +26,11 @@ from topa_voice.text_to_speech.errors import (
     TTSServerError,
     TTSStateError,
 )
-
+from topa_voice.text_to_speech.events import SpeechFinishedEvent
+from topa_voice.text_to_speech.tts_enum import (
+    DeepgramClientMessage,
+    DeepgramServerMessage,
+)
 
 _DEEPGRAM_ENCODING = "linear16"
 
@@ -41,10 +53,15 @@ class DeepgramTTS:
 
         self._connection: ClientConnection | None = None
         self._request_id: str | None = None
+        self._last_speech_finished: SpeechFinishedEvent | None = None
 
     @property
     def request_id(self) -> str | None:
         return self._request_id
+
+    @property
+    def last_speech_finished(self) -> SpeechFinishedEvent | None:
+        return self._last_speech_finished
 
     def __repr__(self) -> str:
         return (
@@ -76,6 +93,8 @@ class DeepgramTTS:
             raise error_class(
                 f"Deepgram rejected the connection (HTTP {status})."
             ) from e
+        except InvalidHandshake as e:
+            raise TTSConnectionError(f"WebSocket handshake failed: {e}") from e
         except (TimeoutError, OSError) as e:
             raise TTSConnectionError(f"Could not connect to Deepgram: {e}") from e
 
@@ -88,9 +107,67 @@ class DeepgramTTS:
         self._connection = websocket
         self._request_id = connected.get("request_id")
 
+    async def send_text(self, text: str) -> None:
+        connection = self._require_connection()
+
+        if not text:
+            raise ValueError("Text is needed for the DeepgramTTS ")
+
+        data: dict[str, str] = {"type": DeepgramClientMessage.SPEAK.value, "text": text}
+
+        await connection.send(json.dumps(data))
+
+    async def receive_audio(self) -> AsyncIterator[bytes]:
+        connection = self._require_connection()
+        self._last_speech_finished = None
+
+        try:
+            async for frame in connection:
+                if isinstance(frame, bytes):
+                    yield frame
+                    continue
+
+                message = self._parse_message(frame)
+                message_type = message.get("type")
+
+                if message_type == DeepgramServerMessage.SPEECH_METADATA:
+                    self._last_speech_finished = SpeechFinishedEvent(
+                        speech_id=message.get("speech_id", ""),
+                        audio_duration_ms=round(message.get("audio_duration_ms", 0)),
+                    )
+
+                    return
+
+                elif message_type == DeepgramServerMessage.ERROR:
+                    raise TTSServerError(
+                        message.get("code", "UNKNOWN"),
+                        message.get("description", "No description given."),
+                    )
+                elif message_type == DeepgramServerMessage.WARNING:
+                    print(
+                        f"Deepgram warning {message.get('code')}: "
+                        f"{message.get('description')}"
+                    )
+        except ConnectionClosed as e:
+            raise TTSConnectionError(
+                f"Connection to Deepgram closed while receiving audio: {e}"
+            ) from e
+
+    async def flush(self):
+        connection = self._require_connection()
+
+        await connection.send(json.dumps({"type": DeepgramClientMessage.FLUSH.value}))
+
     async def close(self) -> None:
         if self._connection is not None:
             await self._connection.close()
+
+    def _require_connection(self) -> ClientConnection:
+        if self._connection is None:
+            raise TTSStateError(
+                "Not connected to Deepgram. Call create_connection() first."
+            )
+        return self._connection
 
     async def _wait_for_connected(self, websocket: ClientConnection) -> dict:
         try:
@@ -140,3 +217,12 @@ class DeepgramTTS:
         }
 
         return f"{self._base_url}?{urlencode(query_params)}"
+
+    @staticmethod
+    def _parse_message(frame: str) -> dict:
+        try:
+            return json.loads(frame)
+        except json.JSONDecodeError as e:
+            raise TTSConnectionError(
+                "Deepgram sent a message that isn't valid JSON."
+            ) from e
