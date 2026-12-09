@@ -26,7 +26,12 @@ from topa_voice.text_to_speech.errors import (
     TTSServerError,
     TTSStateError,
 )
-from topa_voice.text_to_speech.events import SpeechFinishedEvent
+from topa_voice.text_to_speech.events import (
+    AudioChunkEvent,
+    SpeechFinishedEvent,
+    SpeechStartedEvent,
+    TTSEvent,
+)
 from topa_voice.text_to_speech.tts_enum import (
     DeepgramClientMessage,
     DeepgramServerMessage,
@@ -41,6 +46,45 @@ def error_class_for_status(status_code: int) -> type[TTSError]:
     if status_code in (408, 429) or status_code >= 500:
         return TTSConnectionError
     return TTSRequestError
+
+
+def parsed_deepgram_tts_message(
+    message: dict,
+) -> SpeechStartedEvent | SpeechFinishedEvent | None:
+    message_type = message.get("type")
+
+    if message_type == DeepgramServerMessage.SPEECH_STARTED:
+        return SpeechStartedEvent(speech_id=_require_speech_id(message))
+
+    if message_type == DeepgramServerMessage.SPEECH_METADATA:
+        duration = message.get("audio_duration_ms")
+        if not isinstance(duration, (int, float)) or duration < 0:
+            raise TTSConnectionError(
+                f"Deepgram sent SpeechMetadata with an invalid audio_duration_ms: {duration!r}"
+            )
+        return SpeechFinishedEvent(
+            speech_id=_require_speech_id(message), audio_duration_ms=round(duration)
+        )
+
+    if message_type == DeepgramServerMessage.ERROR:
+        raise TTSServerError(
+            message.get("code", "UNKNOWN"),
+            message.get("description", "No description given."),
+        )
+    if message_type == DeepgramServerMessage.WARNING:
+        print(f"Deepgram warning {message.get('code')}: {message.get('description')}")
+
+    return None
+
+
+def _require_speech_id(message: dict) -> str:
+    speech_id = message.get("speech_id")
+    if not isinstance(speech_id, str) or not speech_id:
+        raise TTSConnectionError(
+            f"Deepgram sent {message.get('type')!r} without a speech_id."
+        )
+
+    return speech_id
 
 
 class DeepgramTTS:
@@ -117,40 +161,28 @@ class DeepgramTTS:
 
         await connection.send(json.dumps(data))
 
-    async def receive_audio(self) -> AsyncIterator[bytes]:
+    async def receive_events(self) -> AsyncIterator[TTSEvent]:
         connection = self._require_connection()
-        self._last_speech_finished = None
 
         try:
             async for frame in connection:
                 if isinstance(frame, bytes):
-                    yield frame
+                    yield AudioChunkEvent(frame)
                     continue
 
-                message = self._parse_message(frame)
-                message_type = message.get("type")
+                event = parsed_deepgram_tts_message(self._parse_message(frame))
 
-                if message_type == DeepgramServerMessage.SPEECH_METADATA:
-                    self._last_speech_finished = SpeechFinishedEvent(
-                        speech_id=message.get("speech_id", ""),
-                        audio_duration_ms=round(message.get("audio_duration_ms", 0)),
-                    )
+                if event is None:
+                    continue
 
+                yield event
+
+                if isinstance(event, SpeechFinishedEvent):
                     return
 
-                elif message_type == DeepgramServerMessage.ERROR:
-                    raise TTSServerError(
-                        message.get("code", "UNKNOWN"),
-                        message.get("description", "No description given."),
-                    )
-                elif message_type == DeepgramServerMessage.WARNING:
-                    print(
-                        f"Deepgram warning {message.get('code')}: "
-                        f"{message.get('description')}"
-                    )
         except ConnectionClosed as e:
             raise TTSConnectionError(
-                f"Connection to Deepgram closed while receiving audio: {e}"
+                f"Connection to Deepgram closed while receiving: {e}"
             ) from e
 
     async def flush(self):
