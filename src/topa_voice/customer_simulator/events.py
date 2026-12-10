@@ -1,13 +1,6 @@
 from dataclasses import dataclass
-from enum import Enum
 
-
-class StopReason(Enum):
-    FINISHED = "finished"
-    END_CALL = "end_call"
-    MAX_TOKENS = "max_tokens"
-    REFUSAL = "refusal"
-    UNKNOWN = "unknown"
+from topa_voice.customer_simulator.customer_simulator_enum import StopReason
 
 
 @dataclass(frozen=True, slots=True)

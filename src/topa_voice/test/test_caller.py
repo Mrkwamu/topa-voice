@@ -1,24 +1,55 @@
 import asyncio
 
-from topa_voice.customer_simulator.claude import ClaudeLLM, stop_reason_from_claude
+from topa_voice.customer_simulator.claude import ClaudeLLM
 from topa_voice.customer_simulator.config import get_ant_api_key
+from topa_voice.customer_simulator.conversation import Conversation
+from topa_voice.customer_simulator.events import ReplyFinished
+from topa_voice.customer_simulator.prompt import build_system_prompt
+from topa_voice.customer_simulator.schema import PersonaData, ScenarioData
 
-ai_agent = "Hello, how many I help you today my name is splich"
+persona = PersonaData(
+    name="Jeffrey",
+    personality=["polite", "a bit impatient"],
+    communication_style="short, direct answers",
+)
 
-
-print(stop_reason_from_claude(raw="end_turn"))
+scenario = ScenarioData(
+    persona=persona,
+    goal="Move my flight from Tuesday to Friday",
+    known_info={
+        "booking_code": "X7K2",
+        "date_of_birth": "11 March 1998",
+        "current_flight": "Lagos to Abuja, Tuesday 9am",
+    },
+    expected_outcome=(
+        "Agent asks for the booking code, verifies date of birth, "
+        "and confirms the new Friday flight"
+    ),
+)
 
 
 async def main():
-    print(type(ai_agent))
-    claude = ClaudeLLM(api_key="38indjejd")
+    llm = ClaudeLLM(api_key=get_ant_api_key())
+    conversation = Conversation()
+    system = build_system_prompt(scenario)
 
-    result = claude.stream_response(
-        system="You are a customer, you made an other", content=ai_agent
-    )
+    while True:
+        agent_line = input("\nAgent: ")
+        if agent_line.lower() in {"quit", "exit"}:
+            break
 
-    async for data in result:
-        print(data)
+        conversation.add_agent(agent_line)
+
+        pieces: list[str] = []
+        print("Caller: ", end="", flush=True)
+        async for item in llm.stream_response(system=system, turns=conversation.turns):
+            if isinstance(item, ReplyFinished):
+                print(f"\n[{item.stop_reason.name}]")
+            else:
+                pieces.append(item)
+                print(item, end="", flush=True)
+
+        conversation.add_caller("".join(pieces))
 
 
 asyncio.run(main())

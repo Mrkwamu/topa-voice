@@ -5,6 +5,7 @@ import httpx2
 from anthropic import AsyncAnthropic
 
 from topa_voice.customer_simulator.config import LLM_MODEL_ID, LLM_THINKING, MAX_TOKENS
+from topa_voice.customer_simulator.customer_simulator_enum import Speaker
 from topa_voice.customer_simulator.errors import (
     LLMAuthenticationError,
     LLMConnectionError,
@@ -14,6 +15,7 @@ from topa_voice.customer_simulator.errors import (
     LLMServerError,
 )
 from topa_voice.customer_simulator.events import ReplyFinished, StopReason
+from topa_voice.customer_simulator.model import Turn
 
 _STOP_REASONS = {
     "end_turn": StopReason.FINISHED,
@@ -37,6 +39,16 @@ def _from_status_error(
     )
 
 
+_ROLES = {
+    Speaker.AGENT: "user",
+    Speaker.CALLER: "assistant",
+}
+
+
+def messages_for_claude(turns: tuple[Turn, ...]) -> list[dict[str, str]]:
+    return [{"role": _ROLES[turn.speaker], "content": turn.text} for turn in turns]
+
+
 class ClaudeLLM:
     def __init__(self, api_key: str):
         self._max_tokens = MAX_TOKENS
@@ -45,7 +57,7 @@ class ClaudeLLM:
         self._thinking = LLM_THINKING
 
     async def stream_response(
-        self, system: str, content: str
+        self, system: str, turns: tuple[Turn, ...]
     ) -> AsyncIterator[str | ReplyFinished]:
 
         try:
@@ -54,12 +66,7 @@ class ClaudeLLM:
                 model=self._model,
                 system=system,
                 thinking=self._thinking,
-                messages=[
-                    {
-                        "role": "user",
-                        "content": content,
-                    }
-                ],
+                messages=messages_for_claude(turns),
             ) as stream:
                 async for text in stream.text_stream:
                     if not text:
