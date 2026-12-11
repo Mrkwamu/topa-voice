@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 
-
 SUPPORTED_SAMPLE_RATES = frozenset({8000, 16000})
 
 
@@ -9,7 +8,6 @@ class AudioFormat:
     sample_rate: int = 16000
     channels: int = 1
     sample_width: int = 2
-    chunk_duration_ms: int = 32
 
     def __post_init__(self):
         self._validate_sample_rate()
@@ -39,10 +37,3 @@ class AudioFormat:
 
         if self.sample_width != 2:
             raise ValueError("Only 16-bit PCM (2 bytes) is supported.")
-
-    @property
-    def chunk_size(self) -> int:
-        frames_per_chunk = self.sample_rate * self.chunk_duration_ms // 1000
-        bytes_per_frame = self.channels * self.sample_width
-
-        return frames_per_chunk * bytes_per_frame

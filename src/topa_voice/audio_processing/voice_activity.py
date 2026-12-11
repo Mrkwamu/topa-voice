@@ -8,7 +8,7 @@ from topa_voice.audio_processing.vad import VoiceDetector
 
 class VoiceActivityDetector:
     def __init__(self, audio_format: AudioFormat):
-        self._chunker = AudioChunker(audio_format)
+        self._chunker = AudioChunker(audio_format, chunk_ms=32)
         self._voice_detector = VoiceDetector(audio_format)
         self._speech_detector = SpeechDetector()
         self._chunks_processed = 0

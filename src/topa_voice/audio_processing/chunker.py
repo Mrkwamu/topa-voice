@@ -2,12 +2,14 @@ from topa_voice.audio_processing.model import AudioFormat
 
 
 class AudioChunker:
-    def __init__(self, audio_format: AudioFormat):
+    def __init__(self, audio_format: AudioFormat, chunk_ms: int):
         self.audio_format = audio_format
         self.buffer = bytearray()
+        self.chunk_ms = chunk_ms
         self.bytes_per_frame = audio_format.channels * audio_format.sample_width
+        frames_per_chunk = self.audio_format.sample_rate * self.chunk_ms // 1000
 
-        self.bytes_per_chunk = audio_format.chunk_size
+        self.bytes_per_chunk = frames_per_chunk * self.bytes_per_frame
 
     def add_audio(self, audio_data: bytes | bytearray | memoryview) -> list[bytes]:
         if not isinstance(audio_data, (bytes, bytearray, memoryview)):
