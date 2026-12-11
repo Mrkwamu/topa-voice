@@ -49,6 +49,40 @@ def messages_for_claude(turns: tuple[Turn, ...]) -> list[dict[str, str]]:
     return [{"role": _ROLES[turn.speaker], "content": turn.text} for turn in turns]
 
 
+END_CALL_TOOL = {
+    "name": "end_call",
+    "description": (
+        "Hang up the phone call. Only use it after you have said a short goodbye. "
+        "Hang up when you got what you called for and the agent confirmed it, "
+        "or when you can't get any further, for example the agent keeps repeating "
+        "itself or can't help you."
+        ""
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "reason": {
+                "type": "string",
+                "description": "Short reason for ending, e.g. 'goal achieved' or 'agent could not help'.",
+            }
+        },
+        "required": ["reason"],
+    },
+}
+
+_END_CALL_TOOL_NAME = END_CALL_TOOL["name"]
+
+
+def end_call_reason(content: list) -> str | None:
+    for block in content:
+        if block.type == "tool_use" and block.name == _END_CALL_TOOL_NAME:
+            reason = block.input.get("reason")
+            if isinstance(reason, str) and reason.strip():
+                return reason.strip()
+            return "no reason given"
+    return None
+
+
 class ClaudeLLM:
     def __init__(self, api_key: str):
         self._max_tokens = MAX_TOKENS
@@ -66,6 +100,7 @@ class ClaudeLLM:
                 model=self._model,
                 system=system,
                 thinking=self._thinking,
+                tools=[END_CALL_TOOL],
                 messages=messages_for_claude(turns),
             ) as stream:
                 async for text in stream.text_stream:
@@ -74,9 +109,11 @@ class ClaudeLLM:
                     yield text
 
                 message = await stream.get_final_message()
+
                 yield ReplyFinished(
                     stop_reason=stop_reason_from_claude(message.stop_reason),
                     raw_stop_reason=message.stop_reason,
+                    end_call_reason=end_call_reason(message.content),
                 )
 
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:

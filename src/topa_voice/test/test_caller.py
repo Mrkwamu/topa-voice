@@ -9,7 +9,7 @@ from topa_voice.customer_simulator.schema import PersonaData, ScenarioData
 
 persona = PersonaData(
     name="Jeffrey",
-    personality=["polite", "a bit impatient"],
+    personality=["angry", "rude"],
     communication_style="short, direct answers",
 )
 
@@ -41,15 +41,21 @@ async def main():
         conversation.add_agent(agent_line)
 
         pieces: list[str] = []
+        end_call_reason: str | None = None
         print("Caller: ", end="", flush=True)
         async for item in llm.stream_response(system=system, turns=conversation.turns):
             if isinstance(item, ReplyFinished):
                 print(f"\n[{item.stop_reason.name}]")
+                end_call_reason = item.end_call_reason
             else:
                 pieces.append(item)
                 print(item, end="", flush=True)
 
         conversation.add_caller("".join(pieces))
+
+        if end_call_reason is not None:
+            print(f"[call ended: {end_call_reason}]")
+            break
 
 
 asyncio.run(main())
